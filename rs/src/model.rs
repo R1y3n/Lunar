@@ -633,9 +633,9 @@ pub fn read_devices() -> Vec<Device> {
     // Append block devices that udisks2 knows about but are not mounted,
     // so a plugged USB/CD/DVD shows up even before any filesystem is mounted.
     if let Ok(udisks) = read_udisks_devices() {
-        let mounted_devs: HashSet<&str> = out.iter().map(|d| d.device.as_str()).collect();
+        let mounted_devs: HashSet<String> = out.iter().map(|d| d.device.clone()).collect();
         for u in udisks {
-            if u.id_usage.is_empty() || mounted_devs.contains(u.device.as_str()) {
+            if u.id_usage.is_empty() || mounted_devs.contains(&u.device) {
                 continue; // no filesystem or already covered by a mount entry
             }
             let label = if !u.id_label.is_empty() {
@@ -738,13 +738,9 @@ fn read_udisks_devices() -> Result<Vec<UDisksBlock>, Box<dyn std::error::Error>>
 }
 
 /// Mount a block device via udisksctl, returning the mount path on success.
-pub fn udisks_mount(object_path: &str) -> Option<String> {
-    // object_path is a udisks2 object path; find the matching device node by querying UDisks2
-    // is heavy. Instead callers already know device node; keep signature but resolve via D-Bus
-    // Device property if needed. Simplest: try to discover Device property, then udisksctl -b.
-    let device = udisks_device_node(object_path)?;
+pub fn udisks_mount(device_path: &str) -> Option<String> {
     let out = std::process::Command::new("udisksctl")
-        .args(["mount", "-b", &device])
+        .args(["mount", "-b", device_path])
         .output()
         .ok()?;
     if !out.status.success() {
@@ -755,22 +751,6 @@ pub fn udisks_mount(object_path: &str) -> Option<String> {
     let start = text.find("at ")?;
     let end = text[start + 3..].find('.')?;
     Some(text[start + 3..start + 3 + end].trim().to_string())
-}
-
-/// Resolve a udisks2 object path to its Device node (/dev/...) via D-Bus.
-fn udisks_device_node(object_path: &str) -> Option<String> {
-    let conn = gio::bus_get_sync(gio::BusType::System, None).ok()?;
-    let proxy = gio::DBusProxy::new_sync(
-        &conn,
-        gio::DBusProxyFlags::NONE,
-        None,
-        "org.freedesktop.UDisks2",
-        object_path,
-        "org.freedesktop.UDisks2.Block",
-        None,
-    ).ok()?;
-    let val = proxy.get_cached_property("Device").ok()??;
-    val.get::<String>().ok()
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

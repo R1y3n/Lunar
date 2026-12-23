@@ -728,19 +728,17 @@ impl Win {
         }
         // A device entry may be unmounted: mount it first, then navigate to its mount point.
         if let Hit::Device(path) = &h {
-            let (need_mount, obj_path): (bool, Option<String>) = {
+            let (need_mount, device_node): (bool, Option<PathBuf>) = {
                 let s = self.st();
                 let d = s.borrow();
                 match d.devices.iter().find(|dev| dev.device == *path || dev.path == *path) {
-                    Some(dev) if !dev.mounted && !dev.object_path.is_empty() => {
-                        (true, Some(dev.object_path.clone()))
-                    }
+                    Some(dev) if !dev.mounted => (true, Some(dev.device.clone().into())),
                     _ => (false, None),
                 }
             };
             if need_mount {
-                if let Some(obj) = obj_path {
-                    if let Some(mp) = model::udisks_mount(&obj) {
+                if let Some(device) = device_node {
+                    if let Some(mp) = model::udisks_mount(device.to_str().unwrap_or("")) {
                         self.navigate(&PathBuf::from(mp), true, None);
                     }
                 }
