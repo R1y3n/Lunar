@@ -1007,14 +1007,36 @@ impl Win {
 
         let side_split = gtk::Paned::new(gtk::Orientation::Horizontal);
         side_split.style_context().add_class("lunar-paned");
+        side_split.set_wide_handle(true);
+        side_split.set_position(260);
+        side_split.set_min_position(100);
+        side_split.set_max_position(500);
         side_split.pack1(&w.side.da, true, true);
         side_split.pack2(&w.paned, true, false);
 
         let body = gtk::Paned::new(gtk::Orientation::Horizontal);
         body.style_context().add_class("lunar-paned");
+        body.set_wide_handle(true);
         body.pack1(&side_split, true, false);
         w.preview.da.set_no_show_all(true);
         body.pack2(&w.preview.da, true, true);
+
+        // Set preview pane position once the window has been shown and we know
+        // the window width, so the right bar starts at a sane size (~300px) and
+        // stays within sane min/max instead of collapsing or ballooning.
+        let body_clone = body.clone();
+        glib::timeout_add_local_once(Duration::from_millis(100), move || {
+            if let Some(alloc) = body_clone.allocation() {
+                let w = alloc.width();
+                if w > 0 {
+                    let pos = (w - 300).max(400).min(w - 100);
+                    body_clone.set_position(pos);
+                    body_clone.set_min_position(w - 500);
+                    body_clone.set_max_position(w - 100);
+                }
+            }
+            glib::ControlFlow::Break
+        });
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.pack_start(&head, false, false, 0);
         if pick.is_some() {

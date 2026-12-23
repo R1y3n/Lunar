@@ -630,18 +630,90 @@ pub fn read_devices() -> Vec<Device> {
         })
         .collect();
 
-    // Append block devices that have a filesystem but are not mounted yet,
-    // so a plugged USB/CD/DVD shows up even before any filesystem is mounted.
-    // Uses lsblk -J (JSON, universally available via util-linux) instead of D-Bus.
-    if let Ok(lsblk_out) = std::process::Command::new("lsblk")
-        .args(["-J", "-o", "NAME,SIZE,MOUNTPOINT,FSTYPE,LABEL"])
-        .output()
-    {
-        if lsblk_out.status.success() {
-            let text = String::from_utf8_lossy(&lsblk_out.stdout);
-            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-                let mounted_devs: HashSet<String> = out.iter().map(|d| d.device.clone()).collect();
-                collect_unmounted(&value, &mounted_devs, &mut out);
+    // Append unmounted block devices with filesystems via /sys/block/ scanning.
+    // Works on all Linux systems without external tools (lsblk/udisks2).
+    // A plugged USB/CD/DVD shows up here even before any filesystem is mounted.
+    let mounted_devs: HashSet<String> = out.iter().map(|d| d.device.clone()).collect();
+    if let Ok(entries) = fs::read_dir("/sys/block") {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("loop")
+                || name.starts_with("ram")
+                || name.starts_with("dm-")
+                || name.starts_with("sr")
+                || name.starts_with("zram")
+            {
+                continue;
+            }
+            let block_dir = Path::new("/sys/block").join(&name);
+            // Partitions appear as subdirectories (e.g. /sys/block/sdb/sdb1/)
+            if let Ok(parts) = fs::read_dir(&block_dir) {
+                let partition_names: Vec<String> = parts
+                    .flatten()
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .filter(|pn| pn.starts_with(&name) && pn != name)
+                    .collect();
+                // Add each unmounted partition
+                for part_name in &partition_names {
+                    let dev_path = format!("/dev/{part_name}");
+                    if mounted_devs.contains(&dev_path) {
+                        continue;
+                    }
+                    let removable = fs::read_to_string(
+                        block_dir.join(part_name).join("removable"),
+                    )
+                    .ok()
+                    .and_then(|s| s.trim().parse::<u8>().ok())
+                    .map(|v| v != 0)
+                    .unwrap_or(true);
+                    let size = fs::read(
+                        block_dir.join(part_name).join("size"),
+                    )
+                    .ok()
+                    .and_then(|s| String::from_utf8(s).ok())
+                    .and_then(|s| s.trim().parse::<u64>().ok())
+                    .map(|sectors| sectors * 512)
+                    .unwrap_or(0);
+                    out.push(Device {
+                        label: part_name.clone(),
+                        device: dev_path.clone(),
+                        object_path: String::new(),
+                        path: PathBuf::from(&dev_path),
+                        free: 0,
+                        pct: 0.0,
+                        removable,
+                        mounted: false,
+                        size,
+                    });
+                }
+                // Raw disk without partition table (filesystem directly on disk)
+                if partition_names.is_empty() {
+                    let dev_path = format!("/dev/{name}");
+                    if !mounted_devs.contains(&dev_path) {
+                        let removable = fs::read_to_string(block_dir.join("removable"))
+                            .ok()
+                            .and_then(|s| s.trim().parse::<u8>().ok())
+                            .map(|v| v != 0)
+                            .unwrap_or(true);
+                        let size = fs::read(block_dir.join("size"))
+                            .ok()
+                            .and_then(|s| String::from_utf8(s).ok())
+                            .and_then(|s| s.trim().parse::<u64>().ok())
+                            .map(|sectors| sectors * 512)
+                            .unwrap_or(0);
+                        out.push(Device {
+                            label: name.clone(),
+                            device: dev_path.clone(),
+                            object_path: String::new(),
+                            path: PathBuf::from(&dev_path),
+                            free: 0,
+                            pct: 0.0,
+                            removable,
+                            mounted: false,
+                            size,
+                        });
+                    }
+                }
             }
         }
     }
@@ -650,55 +722,6 @@ pub fn read_devices() -> Vec<Device> {
     out
 }
 
-/// Recursively walk the lsblk JSON tree and append unmounted filesystems.
-fn collect_unmounted(node: &serde_json::Value, mounted: &HashSet<String>, out: &mut Vec<Device>) {
-    let fstype = node.get("fstype").and_then(|v| v.as_str()).unwrap_or("");
-    let mountpoint = node.get("mountpoint").and_then(|v| v.as_str()).unwrap_or("");
-    if !fstype.is_empty() && mountpoint.is_empty() {
-        if let Some(name) = node.get("name").and_then(|v| v.as_str()) {
-            let dev_path = format!("/dev/{name}");
-            if !mounted.contains(&dev_path) {
-                let label = node.get("label").and_then(|v| v.as_str()).unwrap_or(name).to_string();
-                let size = parse_size(node.get("size").and_then(|v| v.as_str()).unwrap_or("0"));
-                out.push(Device {
-                    label,
-                    device: dev_path.clone(),
-                    object_path: String::new(),
-                    path: PathBuf::from(&dev_path),
-                    free: 0,
-                    pct: 0.0,
-                    removable: true,
-                    mounted: false,
-                    size,
-                });
-            }
-        }
-    }
-    if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
-        for child in children {
-            collect_unmounted(child, mounted, out);
-        }
-    }
-}
-
-/// Parse a lsblk size string like "14.5G", "512M", "2.0T" into bytes.
-fn parse_size(s: &str) -> u64 {
-    let s = s.trim();
-    if s.is_empty() {
-        return 0;
-    }
-    let (num, suffix) = if let Some(rest) = s.strip_suffix('G') {
-        (rest, 1024.0f64.powi(3))
-    } else if let Some(rest) = s.strip_suffix('M') {
-        (rest, 1024.0f64.powi(2))
-    } else if let Some(rest) = s.strip_suffix('K') {
-        (rest, 1024.0f64)
-    } else if let Some(rest) = s.strip_suffix('T') {
-        (rest, 1024.0f64.powi(4))
-    } else {
-        (s, 1.0f64)
-    };
-    num.parse::<f64>().unwrap_or(0.0).mul_add(suffix, 0.0) as u64
 }
 
 /// Mount a block device via udisksctl, returning the mount path on success.
