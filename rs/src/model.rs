@@ -722,8 +722,6 @@ pub fn read_devices() -> Vec<Device> {
     out
 }
 
-}
-
 /// Mount a block device via udisksctl, returning the mount path on success.
 pub fn udisks_mount(device_path: &str) -> Option<String> {
     let out = std::process::Command::new("udisksctl")
