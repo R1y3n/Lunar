@@ -11,11 +11,10 @@
 
 ![lunar in Details view, a Rust file selected and previewed in the details pane](docs/screenshots/details.png)
 
-A file manager for Arch + Hyprland, laid out like Windows 11's Explorer: tabs, an address bar with
+A file manager for Linux, laid out like Windows 11's Explorer: tabs, an address bar with
 breadcrumbs and search, a command bar, a sidebar, the file view, a slim details pane and a status bar.
 The look is lunar's own: native GTK3 + cairo, clear glass tinted with **Nautilus's palette** (Catppuccin
 Mocha, mauve accent), white type, and icons drawn in colour.
-No Thunar underneath. Every file operation and dialog is lunar's own.
 
 ## Screenshots
 
