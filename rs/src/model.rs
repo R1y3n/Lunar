@@ -651,7 +651,7 @@ pub fn read_devices() -> Vec<Device> {
                 let partition_names: Vec<String> = parts
                     .flatten()
                     .map(|e| e.file_name().to_string_lossy().to_string())
-                    .filter(|pn| pn.starts_with(&name) && pn != name)
+                    .filter(|pn| pn.as_str() != name && pn.starts_with(name.as_str()))
                     .collect();
                 // Add each unmounted partition
                 for part_name in &partition_names {
