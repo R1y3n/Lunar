@@ -1004,11 +1004,17 @@ impl Win {
         }
         w.paned.pack1(&w.hsplit, true, false);
         w.paned.pack2(&w.term.panel, false, false);
-        let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        body.pack_start(&w.side.da, false, false, 0);
-        body.pack_start(&w.paned, true, true, 0);
+
+        let side_split = gtk::Paned::new(gtk::Orientation::Horizontal);
+        side_split.style_context().add_class("lunar-paned");
+        side_split.pack1(&w.side.da, false, true);
+        side_split.pack2(&w.paned, true, false);
+
+        let body = gtk::Paned::new(gtk::Orientation::Horizontal);
+        body.style_context().add_class("lunar-paned");
+        body.pack1(&side_split, true, false);
         w.preview.da.set_no_show_all(true);
-        body.pack_start(&w.preview.da, false, false, 0);
+        body.pack2(&w.preview.da, false, true);
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.pack_start(&head, false, false, 0);
         if pick.is_some() {
@@ -1040,6 +1046,7 @@ impl Win {
 
         w.refresh_badges();
         w.every(3000, |w| w.tick_slow());
+        w.every(2000, |w| w.poll_devices());
         w.every(6000, |w| w.refresh_badges());
         w.every(700, |w| w.poll_term());
         w.window.show_all();
@@ -2848,6 +2855,16 @@ impl Win {
     fn tick_slow(&self) {
         if self.term.panel.is_visible() {
             self.term.panel.queue_draw();
+        }
+    }
+
+    fn poll_devices(self: &Rc<Self>) {
+        let devices = model::read_devices();
+        let mut s = self.st();
+        if s.devices != devices {
+            s.devices = devices;
+            drop(s);
+            self.side.queue_draw();
         }
     }
 
