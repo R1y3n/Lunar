@@ -698,12 +698,12 @@ fn read_udisks_devices() -> Result<Vec<UDisksBlock>, Box<dyn std::error::Error>>
     for i in 0..root.n_children() {
         let entry = root.child_value(i);
         // child_value(0) = object path (o), child_value(1) = interfaces (a{sa{sv}})
-        let obj_path: &str = entry.child_value(0).get().unwrap_or("");
+        let obj_path: String = entry.child_value(0).get().unwrap_or_default();
         let interfaces = entry.child_value(1);
         let mut has_block = false;
         for j in 0..interfaces.n_children() {
             let iface_entry = interfaces.child_value(j);
-            let iface_name: &str = iface_entry.child_value(0).get().unwrap_or("");
+            let iface_name: String = iface_entry.child_value(0).get().unwrap_or_default();
             if iface_name != "org.freedesktop.UDisks2.Block" {
                 continue;
             }
@@ -715,12 +715,12 @@ fn read_udisks_devices() -> Result<Vec<UDisksBlock>, Box<dyn std::error::Error>>
             let mut size: u64 = 0;
             for k in 0..props.n_children() {
                 let prop_entry = props.child_value(k);
-                let prop_name: &str = prop_entry.child_value(0).get().unwrap_or("");
+                let prop_name: String = prop_entry.child_value(0).get().unwrap_or_default();
                 let prop_val = prop_entry.child_value(1);
-                match prop_name {
-                    "Device" => device = prop_val.get::<&str>().unwrap_or("").to_string(),
-                    "IdUsage" => id_usage = prop_val.get::<&str>().unwrap_or("").to_string(),
-                    "IdLabel" => id_label = prop_val.get::<&str>().unwrap_or("").to_string(),
+                match prop_name.as_str() {
+                    "Device" => device = prop_val.get::<String>().unwrap_or_default(),
+                    "IdUsage" => id_usage = prop_val.get::<String>().unwrap_or_default(),
+                    "IdLabel" => id_label = prop_val.get::<String>().unwrap_or_default(),
                     "Size" => size = prop_val.get::<u64>().unwrap_or(0),
                     _ => {}
                 }
@@ -737,8 +737,28 @@ fn read_udisks_devices() -> Result<Vec<UDisksBlock>, Box<dyn std::error::Error>>
     Ok(out)
 }
 
-/// Mount a block device via udisks2, returning the mount path on success.
+/// Mount a block device via udisksctl, returning the mount path on success.
 pub fn udisks_mount(object_path: &str) -> Option<String> {
+    // object_path is a udisks2 object path; find the matching device node by querying UDisks2
+    // is heavy. Instead callers already know device node; keep signature but resolve via D-Bus
+    // Device property if needed. Simplest: try to discover Device property, then udisksctl -b.
+    let device = udisks_device_node(object_path)?;
+    let out = std::process::Command::new("udisksctl")
+        .args(["mount", "-b", &device])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    // "Mounted /dev/sdb1 at /media/user/LABEL."
+    let start = text.find("at ")?;
+    let end = text[start + 3..].find('.')?;
+    Some(text[start + 3..start + 3 + end].trim().to_string())
+}
+
+/// Resolve a udisks2 object path to its Device node (/dev/...) via D-Bus.
+fn udisks_device_node(object_path: &str) -> Option<String> {
     let conn = gio::bus_get_sync(gio::BusType::System, None).ok()?;
     let proxy = gio::DBusProxy::new_sync(
         &conn,
@@ -749,17 +769,8 @@ pub fn udisks_mount(object_path: &str) -> Option<String> {
         "org.freedesktop.UDisks2.Block",
         None,
     ).ok()?;
-    let empty: &[(String, glib::Variant)] = &[];
-    let options = glib::Variant::new_dict(empty);
-    let ret = proxy.call_sync(
-        "Mount",
-        Some(&glib::Variant::new_tuple(&[options])),
-        gio::DBusCallFlags::NONE,
-        -1,
-        None,
-    ).ok()?;
-    // Mount returns a mount path (o)
-    ret.child_value(0).get::<&str>().ok().map(|s| s.to_string())
+    let val = proxy.get_cached_property("Device").ok()??;
+    val.get::<String>().ok()
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
