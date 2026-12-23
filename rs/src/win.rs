@@ -1007,14 +1007,14 @@ impl Win {
 
         let side_split = gtk::Paned::new(gtk::Orientation::Horizontal);
         side_split.style_context().add_class("lunar-paned");
-        side_split.pack1(&w.side.da, false, true);
+        side_split.pack1(&w.side.da, true, true);
         side_split.pack2(&w.paned, true, false);
 
         let body = gtk::Paned::new(gtk::Orientation::Horizontal);
         body.style_context().add_class("lunar-paned");
         body.pack1(&side_split, true, false);
         w.preview.da.set_no_show_all(true);
-        body.pack2(&w.preview.da, false, true);
+        body.pack2(&w.preview.da, true, true);
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.pack_start(&head, false, false, 0);
         if pick.is_some() {

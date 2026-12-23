@@ -726,6 +726,29 @@ impl Win {
             self.side_menu(&h, ev);
             return glib::Propagation::Stop;
         }
+        // A device entry may be unmounted: mount it first, then navigate to its mount point.
+        if let Hit::Device(path) = &h {
+            let (need_mount, obj_path): (bool, Option<String>) = {
+                let s = self.st();
+                let d = s.borrow();
+                match d.devices.iter().find(|dev| dev.device == *path || dev.path == *path) {
+                    Some(dev) if !dev.mounted && !dev.object_path.is_empty() => {
+                        (true, Some(dev.object_path.clone()))
+                    }
+                    _ => (false, None),
+                }
+            };
+            if need_mount {
+                if let Some(obj) = obj_path {
+                    if let Some(mp) = model::udisks_mount(&obj) {
+                        self.navigate(&PathBuf::from(mp), true, None);
+                    }
+                }
+                return glib::Propagation::Stop;
+            }
+            // mounted device: fall through to navigate to its mount point below
+        }
+
         let place = match &h {
             Hit::Place(p) | Hit::Bookmark(p) | Hit::Device(p) | Hit::Net(p) => Some(p.clone()),
             _ => None,

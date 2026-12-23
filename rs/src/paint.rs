@@ -1054,11 +1054,15 @@ impl Win {
                     .maxw(w - lx - dx - 26.0 - rw - fw)
                     .a(if active || on { 1.0 } else { 0.86 })
                     .go();
-                if !d.removable {
-                    pt.text(w - 20.0, y + 5.0, &free).col(T3).px(11.0).right().vbox(24.0).go();
+                if d.mounted {
+                    if !d.removable {
+                        pt.text(w - 20.0, y + 5.0, &free).col(T3).px(11.0).right().vbox(24.0).go();
+                    }
+                    let col = if d.pct > 0.9 { RED } else if d.pct > 0.75 { AMBER } else { IC_BLUE };
+                    bar(cr, lx + dx, y + 33.0, w - lx - dx - 20.0, d.pct, col, 4.0);
+                } else {
+                    pt.text(lx + dx, y + 33.0, "not mounted").col(T2).a(0.6).px(10.0).go();
                 }
-                let col = if d.pct > 0.9 { RED } else if d.pct > 0.75 { AMBER } else { IC_BLUE };
-                bar(cr, lx + dx, y + 33.0, w - lx - dx - 20.0, d.pct, col, 4.0);
                 hits.push((Hit::Device(d.path.clone()), (8.0, y, w - 17.0, rh)));
                 y += rh + 2.0;
             }

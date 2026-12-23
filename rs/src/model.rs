@@ -1,7 +1,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -570,10 +570,14 @@ pub fn disk_usage(p: &Path) -> Option<Disk> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device {
     pub label: String,
-    pub path: PathBuf,
+    pub path: PathBuf,       // mount point if mounted; else device node path
+    pub device: String,      // device node (e.g. /dev/sdb1)
+    pub object_path: String, // udisks2 D-Bus object path (used to mount), empty when not tracked
     pub free: u64,
     pub pct: f64,
     pub removable: bool,
+    pub mounted: bool,
+    pub size: u64,
 }
 
 pub fn read_devices() -> Vec<Device> {
@@ -602,7 +606,7 @@ pub fn read_devices() -> Vec<Device> {
     }
     let mut out: Vec<Device> = best
         .into_iter()
-        .filter_map(|(_, mnt)| {
+        .filter_map(|(dev, mnt)| {
             let p = PathBuf::from(&mnt);
             let u = disk_usage(&p)?;
             let removable = mnt.starts_with("/run/media/");
@@ -614,15 +618,148 @@ pub fn read_devices() -> Vec<Device> {
                 } else {
                     mnt.clone()
                 },
+                device: dev.clone(),
+                object_path: String::new(),
                 pct: if u.total > 0 { u.used as f64 / u.total as f64 } else { 0.0 },
                 free: u.free,
                 path: p,
                 removable,
+                mounted: true,
+                size: u.total,
             })
         })
         .collect();
+
+    // Append block devices that udisks2 knows about but are not mounted,
+    // so a plugged USB/CD/DVD shows up even before any filesystem is mounted.
+    if let Ok(udisks) = read_udisks_devices() {
+        let mounted_devs: HashSet<&str> = out.iter().map(|d| d.device.as_str()).collect();
+        for u in udisks {
+            if u.id_usage.is_empty() || mounted_devs.contains(u.device.as_str()) {
+                continue; // no filesystem or already covered by a mount entry
+            }
+            let label = if !u.id_label.is_empty() {
+                u.id_label.clone()
+            } else if !u.id_usage.is_empty() {
+                u.id_usage.clone()
+            } else {
+                u.device.clone()
+            };
+            out.push(Device {
+                label,
+                device: u.device.clone(),
+                object_path: u.object_path,
+                path: PathBuf::from(&u.device),
+                free: 0,
+                pct: 0.0,
+                removable: true,
+                mounted: false,
+                size: u.size,
+            });
+        }
+    }
+
     out.sort_by(|a, b| (a.path != Path::new("/"), &a.path).cmp(&(b.path != Path::new("/"), &b.path)));
     out
+}
+
+/// UDisks2 block device as reported by the ObjectManager.
+struct UDisksBlock {
+    device: String,
+    id_usage: String,
+    id_label: String,
+    object_path: String,
+    size: u64,
+}
+
+/// Enumerate block devices via udisks2 D-Bus ObjectManager.
+/// Returns devices that have a filesystem (IdUsage non-empty), mounted or not.
+fn read_udisks_devices() -> Result<Vec<UDisksBlock>, Box<dyn std::error::Error>> {
+    let conn = gio::bus_get_sync(gio::BusType::System, None)?;
+    let om = gio::DBusProxy::new_sync(
+        &conn,
+        gio::DBusProxyFlags::NONE,
+        None,
+        "org.freedesktop.UDisks2",
+        "/org/freedesktop/UDisks2",
+        "org.freedesktop.DBus.ObjectManager",
+        None,
+    )?;
+    let managed = om.call_sync(
+        "GetManagedObjects",
+        None::<&glib::Variant>,
+        gio::DBusCallFlags::NONE,
+        -1,
+        None,
+    )?;
+    // a{oa{sa{sv}}} : object path -> interface -> property -> variant
+    let root = managed.child_value(0);
+    let mut out = Vec::new();
+    for i in 0..root.n_children() {
+        let entry = root.child_value(i);
+        // child_value(0) = object path (o), child_value(1) = interfaces (a{sa{sv}})
+        let obj_path: &str = entry.child_value(0).get().unwrap_or("");
+        let interfaces = entry.child_value(1);
+        let mut has_block = false;
+        for j in 0..interfaces.n_children() {
+            let iface_entry = interfaces.child_value(j);
+            let iface_name: &str = iface_entry.child_value(0).get().unwrap_or("");
+            if iface_name != "org.freedesktop.UDisks2.Block" {
+                continue;
+            }
+            has_block = true;
+            let props = iface_entry.child_value(1); // sa{sv}
+            let mut device = String::new();
+            let mut id_usage = String::new();
+            let mut id_label = String::new();
+            let mut size: u64 = 0;
+            for k in 0..props.n_children() {
+                let prop_entry = props.child_value(k);
+                let prop_name: &str = prop_entry.child_value(0).get().unwrap_or("");
+                let prop_val = prop_entry.child_value(1);
+                match prop_name {
+                    "Device" => device = prop_val.get::<&str>().unwrap_or("").to_string(),
+                    "IdUsage" => id_usage = prop_val.get::<&str>().unwrap_or("").to_string(),
+                    "IdLabel" => id_label = prop_val.get::<&str>().unwrap_or("").to_string(),
+                    "Size" => size = prop_val.get::<u64>().unwrap_or(0),
+                    _ => {}
+                }
+            }
+            if !device.is_empty() && !id_usage.is_empty() {
+                out.push(UDisksBlock { device, id_usage, id_label, object_path: obj_path.to_string(), size });
+            }
+            break;
+        }
+        if has_block {
+            // done with this object
+        }
+    }
+    Ok(out)
+}
+
+/// Mount a block device via udisks2, returning the mount path on success.
+pub fn udisks_mount(object_path: &str) -> Option<String> {
+    let conn = gio::bus_get_sync(gio::BusType::System, None).ok()?;
+    let proxy = gio::DBusProxy::new_sync(
+        &conn,
+        gio::DBusProxyFlags::NONE,
+        None,
+        "org.freedesktop.UDisks2",
+        object_path,
+        "org.freedesktop.UDisks2.Block",
+        None,
+    ).ok()?;
+    let empty: &[(String, glib::Variant)] = &[];
+    let options = glib::Variant::new_dict(empty);
+    let ret = proxy.call_sync(
+        "Mount",
+        Some(&glib::Variant::new_tuple(&[options])),
+        gio::DBusCallFlags::NONE,
+        -1,
+        None,
+    ).ok()?;
+    // Mount returns a mount path (o)
+    ret.child_value(0).get::<&str>().ok().map(|s| s.to_string())
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
