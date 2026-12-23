@@ -633,12 +633,12 @@ pub fn read_devices() -> Vec<Device> {
     // Append block devices that have a filesystem but are not mounted yet,
     // so a plugged USB/CD/DVD shows up even before any filesystem is mounted.
     // Uses lsblk -J (JSON, universally available via util-linux) instead of D-Bus.
-    if let Ok(out) = std::process::Command::new("lsblk")
+    if let Ok(lsblk_out) = std::process::Command::new("lsblk")
         .args(["-J", "-o", "NAME,SIZE,MOUNTPOINT,FSTYPE,LABEL"])
         .output()
     {
-        if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
+        if lsblk_out.status.success() {
+            let text = String::from_utf8_lossy(&lsblk_out.stdout);
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
                 let mounted_devs: HashSet<String> = out.iter().map(|d| d.device.clone()).collect();
                 collect_unmounted(&value, &mounted_devs, &mut out);
