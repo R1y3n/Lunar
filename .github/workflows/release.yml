@@ -12,10 +12,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install system dependencies (GTK3 + Cairo)
+      - name: Install system dependencies (GTK3)
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y libgtk-3-dev libpango1.0-dev libcairo2-dev libgdk-pixbuf2.0-dev
+          sudo apt-get install -y libgtk-3-dev
 
       - name: Set up Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@v1
