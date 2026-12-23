@@ -1,4 +1,15 @@
-# lunar
+<p align="center">
+  <img src="lunar.svg" width="112" alt="lunar logo">
+</p>
+
+<h1 align="center">lunar</h1>
+
+<p align="center">
+  A glass file manager, written in Rust.<br>
+  Tabs · split view · scrubbable video previews · an embedded terminal · language logos for your code.
+</p>
+
+![lunar in Details view, a Rust file selected and previewed in the details pane](docs/screenshots/details.png)
 
 A file manager for Arch + Hyprland, laid out like Windows 11's Explorer: tabs, an address bar with
 breadcrumbs and search, a command bar, a sidebar, the file view, a slim details pane and a status bar.
@@ -6,18 +17,21 @@ The look is lunar's own: native GTK3 + cairo, clear glass tinted with **Nautilus
 Mocha, mauve accent), white type, and icons drawn in colour.
 No Thunar underneath. Every file operation and dialog is lunar's own.
 
-```
-┃ ▭ Documents  ✕  +                                                                        ┃
-┃ ← → ↑ ⟳  [ ▭ › Home › Documents                      ⌄ ]   [ ⌕ Search Documents      ]   ┃
-┃ + New ⌄ │ ✂ ⧉ ▤ ✎ 🗑 │ ↕ Sort ⌄  ▦ View ⌄  ⋯                       ▭ Terminal  ▯ Details ┃
-┃ Home         ┃ Name ↑            Date modified      Type        Size ┃      [ hero ]      ┃
-┃ Recent       ┃ ▰ blender-donut   28 Oct 2026, 20:05 Folder   26 items┃ name               ┃
-┃ Desktop …    ┃ ▤ notes.md        Today, 11:15       Markdown   21 KB  ┃ Details            ┃
-┃ ⌄ This PC ▬▬ ┃ …                                                    ┃ Type · Size · …    ┃
-┃ ⌄ Network    ┃                                                      ┃ [Properties] [Open]┃
-┃ Trash        ┃                                                      ┃                    ┃
-┃ 25 items │ 1 item selected  21 KB                                     ☰ ▦ ▥  (views)  ┃
-```
+## Screenshots
+
+| | |
+|---|---|
+| ![Icons view of a Pictures folder with thumbnails and a large preview](docs/screenshots/icons.png) | ![Videos view with resolution tags, durations and a scrub bar](docs/screenshots/videos.png) |
+| **Icons**: thumbnails, with a large preview and image details on the right | **Videos**: 16:9 frames tagged 4K / 1440p / 1080p; hover and move across a frame to scrub |
+| ![Split view: Projects in Details on the left, Pictures in Icons on the right](docs/screenshots/split.png) | ![The embedded terminal open under the file view](docs/screenshots/terminal.png) |
+| **Split view** (`Ctrl+\`): two folders side by side; drag across to copy | **Terminal** (`F12`): a zsh pane that can follow the folder you're in |
+
+<p align="center">
+  <img src="docs/screenshots/bulk-rename.png" width="420" alt="Bulk Rename dialog previewing night-sky-01.jpg → moon-01.jpg">
+  <br><em>Bulk Rename (<code>F2</code> with several files selected): find/replace, numbering and case, with a live preview</em>
+</p>
+
+The screenshots are rendered by lunar itself (`LUNAR_SNAPSHOT`, see [Run](#run)) from a demo home folder.
 
 ## Files
 
