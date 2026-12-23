@@ -1,0 +1,176 @@
+# lunar
+
+A file manager for Arch + Hyprland, laid out like Windows 11's Explorer: tabs, an address bar with
+breadcrumbs and search, a command bar, a sidebar, the file view, a slim details pane and a status bar.
+The look is lunar's own: native GTK3 + cairo, clear glass tinted with **Nautilus's palette** (Catppuccin
+Mocha, mauve accent), white type, and icons drawn in colour.
+No Thunar underneath. Every file operation and dialog is lunar's own.
+
+```
+┃ ▭ Documents  ✕  +                                                                        ┃
+┃ ← → ↑ ⟳  [ ▭ › Home › Documents                      ⌄ ]   [ ⌕ Search Documents      ]   ┃
+┃ + New ⌄ │ ✂ ⧉ ▤ ✎ 🗑 │ ↕ Sort ⌄  ▦ View ⌄  ⋯                       ▭ Terminal  ▯ Details ┃
+┃ Home         ┃ Name ↑            Date modified      Type        Size ┃      [ hero ]      ┃
+┃ Recent       ┃ ▰ blender-donut   28 Oct 2026, 20:05 Folder   26 items┃ name               ┃
+┃ Desktop …    ┃ ▤ notes.md        Today, 11:15       Markdown   21 KB  ┃ Details            ┃
+┃ ⌄ This PC ▬▬ ┃ …                                                    ┃ Type · Size · …    ┃
+┃ ⌄ Network    ┃                                                      ┃ [Properties] [Open]┃
+┃ Trash        ┃                                                      ┃                    ┃
+┃ 25 items │ 1 item selected  21 KB                                     ☰ ▦ ▥  (views)  ┃
+```
+
+## Files
+
+lunar is written in Rust. The launcher (`lunar`) runs the release build, `rs/target/release/lunar`.
+
+| | |
+|---|---|
+| `rs/` | the app (GTK3, gtk-rs): `cargo build --release` → `rs/target/release/lunar`; `cargo test` runs the tests. Cargo lives in `~/.cargo/bin` |
+| `rs/icon_section/icons/` | language and tool logos from [devicon](https://github.com/devicons/devicon) (MIT, licence beside them), compiled into the binary. `rs/src/iconic.rs` says which file or folder gets which logo; to add one, map it there and rerun `python3 -I rs/tools/devicon-sync.py <devicon checkout>` (its header has the clone command) |
+| `lunar` | the launcher: runs the release build, and says how to build it if it's missing |
+| `install.sh` | make lunar the default file manager (`--uninstall` hands it back) |
+
+## The palette
+
+Taken from the GTK4 theme Nautilus wears here (`~/.config/gtk-4.0/gtk.css`):
+window `#1e1e2e` · sidebar/headerbar `#181825` · menus `#313244` (+10% mauve so they stay purple over
+the compositor blur) · text `#eff1f5` · accent mauve `#cba6f7` · red `#f38ba8` · yellow `#f9e2af` ·
+green `#a6e3a1`. The terminal and the code preview use the Catppuccin Mocha ANSI / syntax colours.
+Glass strength is still `Ctrl+=` / `Ctrl+-` / `Ctrl+0`.
+
+## Default file manager
+
+`./install.sh` (already run) sets:
+
+- **folders** → `lunar.desktop` (`xdg-open`, "Open folder", Open With…)
+- **`org.freedesktop.FileManager1`** → "Show in folder" in browsers and other apps opens lunar.
+  A running Nautilus/Thunar keeps that name until it exits (`nautilus -q`, or next login).
+- a `lunar` command in `~/.local/bin`, and a launcher entry with a *New Window* action.
+- Hyprland: `$fileManager` in `~/.config/hypr/conf/programs.conf` (Super+E).
+
+lunar is one process with any number of windows: launching it again — or `Ctrl+N` — opens another
+window in the running instance. `lunar --service` runs it windowless for D-Bus activation.
+`lunar --pick-folder OUT [--pick-start DIR]` opens a window with a *Choose* bar and writes the chosen folder
+(or nothing, if closed) to the file `OUT` — cide's Ctrl+K Ctrl+O uses it as its folder chooser.
+
+## Layout
+
+- **Tabs**: `Ctrl+T` opens one, `Ctrl+W` closes it (closing the last tab closes the window), and
+  `Ctrl+Shift+T` brings back the last tab you closed. Middle-click a folder to open it in a background tab.
+- **Address bar**: back, forward, up, refresh. The breadcrumbs start at Home (or System, outside home).
+  Each `›` opens a menu of that folder's subfolders, and the first one lists your places and drives. The
+  `⌄` at the end lists recent folders. Click the empty part of the bar, `Ctrl+L` or `Alt+D` to type a path.
+- **Search** (`Ctrl+F` / `Ctrl+E`) runs a recursive name search under the current folder (`fd`).
+  Results show where each file lives, and `Esc` returns to the folder.
+- **Command bar**: New, then cut, copy, paste, rename and trash, then Sort, View and `⋯` (more). On the
+  right are the Split, Terminal and Details toggles.
+- **Split view** (`Ctrl+\`, or Split in the command bar): two folders side by side. Each pane has a title
+  with its path, an item count and a `×`; the active one is highlighted and the other's selection goes
+  grey. The address bar, sidebar, details pane and status bar follow the active pane. `Tab` or a click
+  switches pane. Drag between panes to copy (Shift: move), or press `Shift+F5` / `Shift+F6` to copy /
+  move the selection into the other pane's folder (also in the right-click menu). Each pane shows one of
+  your tabs, so clicking a tab puts it in the active pane. Closing the split keeps the pane you're in.
+- **Details pane** (`Alt+P`) is 284 px wide (256 px on narrower windows). It shows a large preview of the
+  selection (image, video still, code or folder) with its details: type, size, dimensions, duration,
+  codecs, times, permissions. With nothing selected it summarises the folder. Below 1100 px wide it
+  folds away.
+- **Status bar**: item count, selection and its size, job progress, and the view switcher.
+- **Terminal** (`F12`) is hidden until you ask for it, and lunar remembers whether it was open.
+
+## Views
+
+| | | |
+|---|---|---|
+| **Details** | `Ctrl+1` | columns: name, date modified, type, size |
+| **Icons** | `Ctrl+2` | thumbnails for pictures, colour icons for the rest |
+| **Videos** | `Ctrl+3` | 16:9 frames with duration and resolution tags (4K / 1440p / 1080p …) and a line of size, fps and date. Hover a frame and move across it to scrub through the video |
+
+lunar picks the view for each folder. Your Videos folder, or a folder that is mostly videos, opens as
+Videos. A folder that is mostly pictures opens as Icons. Everything else opens as Details. If you pick
+a view yourself (View menu, `Ctrl+1/2/3`, `Ctrl`+wheel, or the switcher in the status bar), lunar
+remembers it for that folder.
+
+## Sidebar
+
+- **Home** and **Recent** (GTK's recently-used files, with today's count).
+- **Your folders**: Desktop, Documents, Downloads (with a count of new downloads), Pictures, Music and
+  Videos, plus any pinned folders (GTK bookmarks, shared with other GTK file managers). `Ctrl+D` pins
+  the current folder, and right-click unpins it.
+- **This PC** shows your drives with usage bars and free space. Removable drives get an eject button.
+- **Network** shows GVfs network mounts, plus Google Drive, WhatsApp and any other cloud or messaging app
+  in your launcher. Clicking one opens it in a window of its own beside lunar (see *Run*).
+- **Trash** shows its item count.
+
+Click **This PC** or **Network** to collapse the section. Middle-click any entry to open it in a new tab.
+
+## File operations
+
+- **Copy / move / link / trash / delete** run on a worker thread. Progress, speed and `✕ CANCEL` sit in
+  the status line; the pasted files end up selected.
+- **Name clashes** ask once — *Replace* (*Merge* for folders), *Keep Both* (`name (copy 2).ext`), *Skip*
+  — with "apply to all". Copying into the same folder keeps both automatically.
+- Folders merge, symlinks stay symlinks, a folder can't be put inside itself, read-only folders delete.
+- **Trash** uses the freedesktop trash; where a drive has none, lunar offers to delete instead.
+- **Rename** (F2) selects the stem, not the extension. With several files selected it opens
+  **Bulk Rename**: find/replace (regex optional), prefix/suffix, numbering, case, with a live preview
+  and clash detection; swaps like `a↔b` work.
+- **Properties** (Alt+Enter): type, size (folders counted in the background), times, link target,
+  owner, editable permissions, and the default app for the file type.
+- **Right-click**: Open With (+ *Other Application…*), your custom actions, Send To, Cut / Copy /
+  Copy Path / Paste, Trash, Delete, Rename, Open in New Tab / Window, Pin to Sidebar, Properties.
+  Right-clicking empty space adds View, Sort By and Create Folder / Document (from `~/Templates` too).
+- **Clipboard** uses `x-special/gnome-copied-files`, so copy/paste works with Nautilus, Nemo, Thunar.
+- **Opening files** never picks a web browser for a non-web file; lunar prefers real viewers/editors,
+  and terminal editors (nvim) open inside lunar's terminal.
+- Thumbnails come from the shared freedesktop cache (tumbler, if you have it). Video stills and scrub
+  frames come from `ffmpegthumbnailer` / `ffmpeg`, and are cached in `~/.cache/lunar/`.
+
+### Custom actions and Send To
+
+- Custom actions live in `~/.config/lunar/actions.xml` (name, command with `%f %F %u %U %d %D %n %N`,
+  file-type tags, patterns, range, submenu). On first run lunar copied your old `~/.config/Thunar/uca.xml`
+  there once; it never reads Thunar's file again.
+- **Send To**: Mail Recipient (`xdg-email`), Bluetooth (`blueman-sendto`), Desktop (link), mounted
+  removable drives (copy), plus any `.desktop` file you drop in `~/.local/share/lunar/sendto/`.
+
+## Keys
+
+| Files | | Tabs, views, panes | |
+|---|---|---|---|
+| arrows (+Shift) · `Ctrl+A` | move / extend · select all | `Ctrl+T` · `Ctrl+W` | new tab · close tab |
+| `Enter` · double-click | open | `Ctrl+Tab` · `Ctrl+PgUp / PgDn` | next / previous tab |
+| `Ctrl+C / X / V` | copy / cut / paste | `Ctrl+Shift+T` | reopen closed tab |
+| `Delete` · `Shift+Delete` | trash · delete | `Ctrl+1 / 2 / 3` · `Ctrl`+wheel | Details · Icons · Videos |
+| `F2` | rename (bulk if several) | `Alt+P` | details pane |
+| `Ctrl+Shift+N` · `Alt+Enter` | new folder · properties | `Ctrl+L` · `Alt+D` | type a location |
+| `Ctrl+N` | new window | `Ctrl+F` · `Ctrl+E` | search |
+| `Backspace` · `Alt+← → ↑` | parent · history | `F5` · `Ctrl+R` | refresh |
+| type · `Esc` | filter · clear | **Terminal** | |
+| `Ctrl+H` | hidden files | `F12` · `F4` | show / hide · `cd` here |
+| `Ctrl+D` | pin folder to the sidebar | `Ctrl+`` · `Tab` | files ⇄ terminal (`Tab` switches pane in split view) |
+| `Ctrl+= / - / 0` | glass tint | `Ctrl+Shift+C / V` | copy / paste (files paste as quoted paths) |
+| | | `Ctrl+Shift+L` | link: files follow terminal `cd` |
+| **Split view** | | | |
+| `Ctrl+\` | split / unsplit | `Tab` · click | other pane |
+| `Shift+F5` · `Shift+F6` | copy · move into the other pane's folder | `×` · middle-click a pane's title | close that pane |
+
+Drag rows out to a browser or the terminal; drop files in to copy (Shift: move, Ctrl+Shift: link).
+Settings persist in `~/.config/lunar.json`.
+
+## Run
+
+Needs `vte3` (`sudo pacman -S vte3`). `lunar [folder|file]`, the launcher, or Super+E.
+lunar tiles like any other app (no float/size rule in `~/.config/hypr/conf/windowrule.conf`; its dialogs
+float on their own). Below 1100px wide (for example, tiled next to Drive) the details pane folds away and
+the sidebar slims down.
+
+**Cloud** entries open *here*: click Google Drive / WhatsApp and lunar launches it in a window of its own
+(`--new-window` for browser launchers, so it doesn't just add a tab to Opera on another workspace), moves
+it to lunar's workspace and focuses it — the tiler puts it beside lunar, so files can be dragged across.
+Clicking again brings the same window back.
+
+**Terminal**: lunar sets `LUNAR=1`; `~/.zshrc` reads it and shows a quiet prompt (no pokemon-colorscripts,
+no oh-my-posh). Other terminals are unaffected.
+
+`LUNAR_SNAPSHOT=/tmp/x.png [LUNAR_SNAPSHOT_BG=wall.png] [LUNAR_SIZE=1848x1066] ./lunar` renders the window
+to a PNG and exits (`LUNAR_SNAPSHOT_KEEP=1` keeps it running afterwards).
