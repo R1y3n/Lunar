@@ -23,6 +23,8 @@ jobs:
           toolchain: stable
 
       - name: Build release binary
+        env:
+          RUSTFLAGS: "-A warnings"
         run: cargo build --release
         working-directory: rs
 
