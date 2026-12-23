@@ -730,8 +730,7 @@ impl Win {
         if let Hit::Device(path) = &h {
             let (need_mount, device_node): (bool, Option<PathBuf>) = {
                 let s = self.st();
-                let d = s.borrow();
-                match d.devices.iter().find(|dev| dev.device == *path || dev.path == *path) {
+                match s.devices.iter().find(|dev| dev.device == *path || dev.path == *path) {
                     Some(dev) if !dev.mounted => (true, Some(dev.device.clone().into())),
                     _ => (false, None),
                 }
