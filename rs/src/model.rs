@@ -630,32 +630,19 @@ pub fn read_devices() -> Vec<Device> {
         })
         .collect();
 
-    // Append block devices that udisks2 knows about but are not mounted,
+    // Append block devices that have a filesystem but are not mounted yet,
     // so a plugged USB/CD/DVD shows up even before any filesystem is mounted.
-    if let Ok(udisks) = read_udisks_devices() {
-        let mounted_devs: HashSet<String> = out.iter().map(|d| d.device.clone()).collect();
-        for u in udisks {
-            if u.id_usage.is_empty() || mounted_devs.contains(&u.device) {
-                continue; // no filesystem or already covered by a mount entry
+    // Uses lsblk -J (JSON, universally available via util-linux) instead of D-Bus.
+    if let Ok(out) = std::process::Command::new("lsblk")
+        .args(["-J", "-o", "NAME,SIZE,MOUNTPOINT,FSTYPE,LABEL"])
+        .output()
+    {
+        if out.status.success() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+                let mounted_devs: HashSet<String> = out.iter().map(|d| d.device.clone()).collect();
+                collect_unmounted(&value, &mounted_devs, &mut out);
             }
-            let label = if !u.id_label.is_empty() {
-                u.id_label.clone()
-            } else if !u.id_usage.is_empty() {
-                u.id_usage.clone()
-            } else {
-                u.device.clone()
-            };
-            out.push(Device {
-                label,
-                device: u.device.clone(),
-                object_path: u.object_path,
-                path: PathBuf::from(&u.device),
-                free: 0,
-                pct: 0.0,
-                removable: true,
-                mounted: false,
-                size: u.size,
-            });
         }
     }
 
@@ -663,78 +650,55 @@ pub fn read_devices() -> Vec<Device> {
     out
 }
 
-/// UDisks2 block device as reported by the ObjectManager.
-struct UDisksBlock {
-    device: String,
-    id_usage: String,
-    id_label: String,
-    object_path: String,
-    size: u64,
-}
-
-/// Enumerate block devices via udisks2 D-Bus ObjectManager.
-/// Returns devices that have a filesystem (IdUsage non-empty), mounted or not.
-fn read_udisks_devices() -> Result<Vec<UDisksBlock>, Box<dyn std::error::Error>> {
-    let conn = gio::bus_get_sync(gio::BusType::System, None)?;
-    let om = gio::DBusProxy::new_sync(
-        &conn,
-        gio::DBusProxyFlags::NONE,
-        None,
-        Some("org.freedesktop.UDisks2"),
-        Some("/org/freedesktop/UDisks2"),
-        Some("org.freedesktop.DBus.ObjectManager"),
-        None,
-    )?;
-    let managed = om.call_sync(
-        "GetManagedObjects",
-        None::<&glib::Variant>,
-        gio::DBusCallFlags::NONE,
-        -1,
-        None,
-    )?;
-    // a{oa{sa{sv}}} : object path -> interface -> property -> variant
-    let root = managed.child_value(0);
-    let mut out = Vec::new();
-    for i in 0..root.n_children() {
-        let entry = root.child_value(i);
-        // child_value(0) = object path (o), child_value(1) = interfaces (a{sa{sv}})
-        let obj_path: String = entry.child_value(0).get().unwrap_or_default();
-        let interfaces = entry.child_value(1);
-        let mut has_block = false;
-        for j in 0..interfaces.n_children() {
-            let iface_entry = interfaces.child_value(j);
-            let iface_name: String = iface_entry.child_value(0).get().unwrap_or_default();
-            if iface_name != "org.freedesktop.UDisks2.Block" {
-                continue;
+/// Recursively walk the lsblk JSON tree and append unmounted filesystems.
+fn collect_unmounted(node: &serde_json::Value, mounted: &HashSet<String>, out: &mut Vec<Device>) {
+    let fstype = node.get("fstype").and_then(|v| v.as_str()).unwrap_or("");
+    let mountpoint = node.get("mountpoint").and_then(|v| v.as_str()).unwrap_or("");
+    if !fstype.is_empty() && mountpoint.is_empty() {
+        if let Some(name) = node.get("name").and_then(|v| v.as_str()) {
+            let dev_path = format!("/dev/{name}");
+            if !mounted.contains(&dev_path) {
+                let label = node.get("label").and_then(|v| v.as_str()).unwrap_or(name).to_string();
+                let size = parse_size(node.get("size").and_then(|v| v.as_str()).unwrap_or("0"));
+                out.push(Device {
+                    label,
+                    device: dev_path.clone(),
+                    object_path: String::new(),
+                    path: PathBuf::from(&dev_path),
+                    free: 0,
+                    pct: 0.0,
+                    removable: true,
+                    mounted: false,
+                    size,
+                });
             }
-            has_block = true;
-            let props = iface_entry.child_value(1); // sa{sv}
-            let mut device = String::new();
-            let mut id_usage = String::new();
-            let mut id_label = String::new();
-            let mut size: u64 = 0;
-            for k in 0..props.n_children() {
-                let prop_entry = props.child_value(k);
-                let prop_name: String = prop_entry.child_value(0).get().unwrap_or_default();
-                let prop_val = prop_entry.child_value(1);
-                match prop_name.as_str() {
-                    "Device" => device = prop_val.get::<String>().unwrap_or_default(),
-                    "IdUsage" => id_usage = prop_val.get::<String>().unwrap_or_default(),
-                    "IdLabel" => id_label = prop_val.get::<String>().unwrap_or_default(),
-                    "Size" => size = prop_val.get::<u64>().unwrap_or(0),
-                    _ => {}
-                }
-            }
-            if !device.is_empty() && !id_usage.is_empty() {
-                out.push(UDisksBlock { device, id_usage, id_label, object_path: obj_path.to_string(), size });
-            }
-            break;
-        }
-        if has_block {
-            // done with this object
         }
     }
-    Ok(out)
+    if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
+        for child in children {
+            collect_unmounted(child, mounted, out);
+        }
+    }
+}
+
+/// Parse a lsblk size string like "14.5G", "512M", "2.0T" into bytes.
+fn parse_size(s: &str) -> u64 {
+    let s = s.trim();
+    if s.is_empty() {
+        return 0;
+    }
+    let (num, suffix) = if let Some(rest) = s.strip_suffix('G') {
+        (rest, 1024.0f64.powi(3))
+    } else if let Some(rest) = s.strip_suffix('M') {
+        (rest, 1024.0f64.powi(2))
+    } else if let Some(rest) = s.strip_suffix('K') {
+        (rest, 1024.0f64)
+    } else if let Some(rest) = s.strip_suffix('T') {
+        (rest, 1024.0f64.powi(4))
+    } else {
+        (s, 1.0f64)
+    };
+    num.parse::<f64>().unwrap_or(0.0).mul_add(suffix, 0.0) as u64
 }
 
 /// Mount a block device via udisksctl, returning the mount path on success.
@@ -752,6 +716,7 @@ pub fn udisks_mount(device_path: &str) -> Option<String> {
     let end = text[start + 3..].find('.')?;
     Some(text[start + 3..start + 3 + end].trim().to_string())
 }
+
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Git {
