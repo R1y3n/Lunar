@@ -680,9 +680,9 @@ fn read_udisks_devices() -> Result<Vec<UDisksBlock>, Box<dyn std::error::Error>>
         &conn,
         gio::DBusProxyFlags::NONE,
         None,
-        "org.freedesktop.UDisks2",
-        "/org/freedesktop/UDisks2",
-        "org.freedesktop.DBus.ObjectManager",
+        Some("org.freedesktop.UDisks2"),
+        Some("/org/freedesktop/UDisks2"),
+        Some("org.freedesktop.DBus.ObjectManager"),
         None,
     )?;
     let managed = om.call_sync(
