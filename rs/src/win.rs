@@ -1026,7 +1026,7 @@ impl Win {
         body.pack2(&w.preview.da, true, true);
 
         // --- clamps: keep both dividers inside window scope at all times ---
-        // Sidebar divider: position = sidebar width.  Clamp to [60px, 40% of width].
+        // Sidebar divider: position = sidebar width.  Clamp to [140px, 40% of width].
         let side_guard = AtomicBool::new(false);
         side_split.connect_notify(Some("position"), move |paned, _| {
             if side_guard.load(Ordering::Relaxed) {
@@ -1037,7 +1037,7 @@ impl Win {
             if total <= 0 {
                 return;
             }
-            let lo = 60i32;
+            let lo = 140i32;
             let hi = total * 4 / 10;
             let pos = paned.position();
             if pos < lo || pos > hi {
@@ -1048,7 +1048,7 @@ impl Win {
         });
 
         // Preview divider: position = left-side width, preview width = total - position.
-        // Clamp preview to [60px, 40% of width], so position stays in [total-40%, total-60px].
+        // Clamp preview to [140px, 40% of width], so position stays in [total-40%, total-140px].
         let body_guard = AtomicBool::new(false);
         body.connect_notify(Some("position"), move |paned, _| {
             if body_guard.load(Ordering::Relaxed) {
@@ -1059,7 +1059,7 @@ impl Win {
             if total <= 0 {
                 return;
             }
-            let min_prev = 60i32;
+            let min_prev = 140i32;
             let max_prev = total * 4 / 10;
             let lo = total - max_prev;
             let hi = total - min_prev;
@@ -1112,17 +1112,17 @@ impl Win {
             let salloc = side_split_clone.allocation();
             let swidth = salloc.width() as i32;
             if swidth > 0 {
-                // sidebar ~20% of width, clamped to [60px, 40%]
+                // sidebar ~20% of width, clamped to [140px, 40%]
                 let mut spos = swidth * 20 / 100;
-                spos = spos.max(60).min(swidth * 4 / 10).min(swidth);
+                spos = spos.max(140).min(swidth * 4 / 10).min(swidth);
                 side_split_clone.set_position(spos);
             }
             let balloc = body_clone.allocation();
             let bwidth = balloc.width() as i32;
             if bwidth > 0 {
                 // preview ~25% of width => position ~75%, clamped so preview
-                // stays within [60px, 40%]
-                let min_prev = 60i32;
+                // stays within [140px, 40%]
+                let min_prev = 140i32;
                 let max_prev = bwidth * 4 / 10;
                 let lo = bwidth - max_prev;
                 let hi = bwidth - min_prev;
@@ -1233,7 +1233,7 @@ impl Win {
                 // overflow outside the window when dragged to minimum.
                 // Keep only a small floor so GTK layout stays sane.
                 if want > 0 {
-                    pv.set_size_request(60, -1);
+                    pv.set_size_request(140, -1);
                 }
             });
         }
@@ -1243,7 +1243,7 @@ impl Win {
             // Same: don't force 204/244px. Let the paned control width.
             // A fixed large request caused the sidebar to overflow outside the
             // window border when dragged to minimum.
-            glib::idle_add_local_once(move || sd.set_size_request(60, -1));
+            glib::idle_add_local_once(move || sd.set_size_request(140, -1));
         }
     }
 
