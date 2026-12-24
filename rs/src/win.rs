@@ -3,6 +3,7 @@ use std::cell::{Cell, RefCell, RefMut};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -1026,9 +1027,9 @@ impl Win {
 
         // --- clamps: keep both dividers inside window scope at all times ---
         // Sidebar divider: position = sidebar width.  Clamp to [60px, 40% of width].
-        let side_guard = Rc::new(Cell::new(false));
+        let side_guard = AtomicBool::new(false);
         side_split.connect_notify(Some("position"), move |paned, _| {
-            if side_guard.get() {
+            if side_guard.load(Ordering::Relaxed) {
                 return;
             }
             let alloc = paned.allocation();
@@ -1040,17 +1041,17 @@ impl Win {
             let hi = total * 4 / 10;
             let pos = paned.position();
             if pos < lo || pos > hi {
-                side_guard.set(true);
+                side_guard.store(true, Ordering::Relaxed);
                 paned.set_position(pos.clamp(lo, hi));
-                side_guard.set(false);
+                side_guard.store(false, Ordering::Relaxed);
             }
         });
 
         // Preview divider: position = left-side width, preview width = total - position.
         // Clamp preview to [60px, 40% of width], so position stays in [total-40%, total-60px].
-        let body_guard = Rc::new(Cell::new(false));
+        let body_guard = AtomicBool::new(false);
         body.connect_notify(Some("position"), move |paned, _| {
-            if body_guard.get() {
+            if body_guard.load(Ordering::Relaxed) {
                 return;
             }
             let alloc = paned.allocation();
@@ -1064,9 +1065,9 @@ impl Win {
             let hi = total - min_prev;
             let pos = paned.position();
             if pos < lo || pos > hi {
-                body_guard.set(true);
+                body_guard.store(true, Ordering::Relaxed);
                 paned.set_position(pos.clamp(lo, hi));
-                body_guard.set(false);
+                body_guard.store(false, Ordering::Relaxed);
             }
         });
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
