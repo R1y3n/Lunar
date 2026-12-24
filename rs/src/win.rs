@@ -1008,17 +1008,17 @@ impl Win {
         let side_split = gtk::Paned::new(gtk::Orientation::Horizontal);
         side_split.style_context().add_class("lunar-paned");
         side_split.set_wide_handle(true);
-        side_split.set_position(200);
+        side_split.set_position(150);
         side_split.pack1(&w.side.da, true, true);
         side_split.pack2(&w.paned, true, false);
 
-        // Clamp sidebar divider between 80–280px so it can't collapse or balloon.
+        // Clamp sidebar divider between 50–200px so it stays within window scope.
         side_split.connect_notify(Some("position"), move |paned, _| {
             let pos = paned.position();
-            if pos < 80 {
-                paned.set_position(80);
-            } else if pos > 280 {
-                paned.set_position(280);
+            if pos < 50 {
+                paned.set_position(50);
+            } else if pos > 200 {
+                paned.set_position(200);
             }
         });
 
@@ -1029,15 +1029,15 @@ impl Win {
         body.pack1(&side_split, true, false);
         body.pack2(&w.preview.da, true, true);
 
-        // Clamp preview pane between 120–350px wide via notify::position.
+        // Clamp preview pane between 80–250px wide via notify::position.
         // (GTK3 Paned has no set_min_position/set_max_position, so we clamp
         //  manually by reading the current allocation on every position change.)
         body.connect_notify(Some("position"), move |paned, _| {
             let alloc = paned.allocation();
             let total = alloc.width() as i32;
             if total > 0 {
-                let min_pos = total - 350; // preview max 350px
-                let max_pos = total - 120; // preview min 120px
+                let min_pos = total - 250; // preview max 250px
+                let max_pos = total - 80;  // preview min 80px
                 let pos = paned.position();
                 if pos < min_pos {
                     paned.set_position(min_pos);
@@ -1047,14 +1047,14 @@ impl Win {
             }
         });
 
-        // Set preview pane position once the window is shown (~220px wide) so
+        // Set preview pane position once the window is shown (~180px wide) so
         // the right bar starts at a sane size instead of collapsing.
         let body_clone = body.clone();
-        glib::timeout_add_local_once(Duration::from_millis(100), move || {
+        glib::timeout_add_local_once(Duration::from_millis(50), move || {
             let alloc = body_clone.allocation();
             let w = alloc.width();
-            if w > 280 {
-                body_clone.set_position(w - 220);
+            if w > 200 {
+                body_clone.set_position(w - 180);
             }
         });
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
