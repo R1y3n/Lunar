@@ -1228,15 +1228,22 @@ impl Win {
             let pv = self.preview.da.clone();
             glib::idle_add_local_once(move || {
                 pv.set_visible(want > 0);
+                // Do NOT force a large fixed width here. The paned owns the width
+                // (user-draggable). A large set_size_request made the widget
+                // overflow outside the window when dragged to minimum.
+                // Keep only a small floor so GTK layout stays sane.
                 if want > 0 {
-                    pv.set_size_request(want, -1);
+                    pv.set_size_request(60, -1);
                 }
             });
         }
         if side_w != s.side_w {
             s.side_w = side_w;
             let sd = self.side.da.clone();
-            glib::idle_add_local_once(move || sd.set_size_request(side_w, -1));
+            // Same: don't force 204/244px. Let the paned control width.
+            // A fixed large request caused the sidebar to overflow outside the
+            // window border when dragged to minimum.
+            glib::idle_add_local_once(move || sd.set_size_request(60, -1));
         }
     }
 
