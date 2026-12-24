@@ -1008,43 +1008,9 @@ impl Win {
         let side_split = gtk::Paned::new(gtk::Orientation::Horizontal);
         side_split.style_context().add_class("lunar-paned");
         side_split.set_wide_handle(true);
+        side_split.set_position(260);
         side_split.pack1(&w.side.da, true, true);
         side_split.pack2(&w.paned, true, false);
-
-        // Sidebar divider clamp: keep sidebar inside window scope at all times.
-        // Range = [40–260px] AND [10–40% of paned width].  Fixed pixels alone
-        // let a pane escape on tiny displays; pure % alone lets it vanish on
-        // huge displays.  Both together guarantee it never collapses or
-        // balloons out of the window.
-        let side_init = Rc::new(Cell::new(false));
-        side_split.connect_size_allocate(move |paned, alloc| {
-            let total = alloc.width() as i32;
-            if total <= 0 || side_init.get() {
-                return;
-            }
-            side_init.set(true);
-            // Sane initial position: ~15% of width, clamped to [40,260]px AND [10%,40%].
-            let mut pos = total * 15 / 100;
-            let lo = 40i32.max(total * 10 / 100);
-            let hi = 260i32.min(total * 40 / 100);
-            pos = pos.clamp(lo.min(hi), hi);
-            paned.set_position(pos);
-        });
-        side_split.connect_notify(Some("position"), move |paned, _| {
-            let alloc = paned.allocation();
-            let total = alloc.width() as i32;
-            if total <= 0 {
-                return;
-            }
-            let lo = 40i32.max(total * 10 / 100);
-            let hi = 260i32.min(total * 40 / 100);
-            let pos = paned.position();
-            if pos < lo {
-                paned.set_position(lo);
-            } else if pos > hi {
-                paned.set_position(hi);
-            }
-        });
 
         let body = gtk::Paned::new(gtk::Orientation::Horizontal);
         body.style_context().add_class("lunar-paned");
@@ -1053,43 +1019,14 @@ impl Win {
         body.pack1(&side_split, true, false);
         body.pack2(&w.preview.da, true, true);
 
-        // Preview pane (right side) clamp: keep preview inside window scope.
-        // position measures the LEFT pane, so preview width = total - position.
-        // Range = [50–300px] AND [15–40% of paned width].
-        let body_init = Rc::new(Cell::new(false));
-        body.connect_size_allocate(move |paned, alloc| {
-            let total = alloc.width() as i32;
-            if total <= 0 || body_init.get() {
-                return;
-            }
-            body_init.set(true);
-            // Leave ~25% for preview: position = 75% of width, clamped so
-            // preview stays within [50,300]px AND [15%,40%].
-            let min_preview = 50i32.max(total * 15 / 100);
-            let max_preview = 300i32.min(total * 40 / 100);
-            let min_preview = min_preview.min(max_preview);
-            let lo = total - max_preview;
-            let hi = total - min_preview;
-            let mut pos = total * 75 / 100;
-            pos = pos.clamp(lo, hi);
-            paned.set_position(pos);
-        });
-        body.connect_notify(Some("position"), move |paned, _| {
-            let alloc = paned.allocation();
-            let total = alloc.width() as i32;
-            if total <= 0 {
-                return;
-            }
-            let min_preview = 50i32.max(total * 15 / 100);
-            let max_preview = 300i32.min(total * 40 / 100);
-            let min_preview = min_preview.min(max_preview);
-            let lo = total - max_preview;
-            let hi = total - min_preview;
-            let pos = paned.position();
-            if pos < lo {
-                paned.set_position(lo);
-            } else if pos > hi {
-                paned.set_position(hi);
+        // Set preview pane position once the window is shown (~300px wide) so
+        // the right bar starts at a sane size instead of collapsing.
+        let body_clone = body.clone();
+        glib::timeout_add_local_once(Duration::from_millis(100), move || {
+            let alloc = body_clone.allocation();
+            let w = alloc.width();
+            if w > 350 {
+                body_clone.set_position(w - 300);
             }
         });
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
