@@ -1023,13 +1023,11 @@ impl Win {
         // the right bar starts at a sane size instead of collapsing.
         let body_clone = body.clone();
         glib::timeout_add_local_once(Duration::from_millis(100), move || {
-            if let Some(alloc) = body_clone.allocation() {
-                let w = alloc.width();
-                if w > 350 {
-                    body_clone.set_position(w - 300);
-                }
+            let alloc = body_clone.allocation();
+            let w = alloc.width();
+            if w > 350 {
+                body_clone.set_position(w - 300);
             }
-            glib::ControlFlow::Break
         });
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.pack_start(&head, false, false, 0);
