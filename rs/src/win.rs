@@ -1129,7 +1129,6 @@ impl Win {
                 bpos = bpos.clamp(lo.max(0), hi);
                 body_clone.set_position(bpos);
             }
-            glib::ControlFlow::Break
         });
         if cfg_get(|c| c.terminal) {
             w.term.ensure();
