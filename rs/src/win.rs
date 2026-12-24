@@ -1008,17 +1008,27 @@ impl Win {
         let side_split = gtk::Paned::new(gtk::Orientation::Horizontal);
         side_split.style_context().add_class("lunar-paned");
         side_split.set_wide_handle(true);
-        side_split.set_position(150);
         side_split.pack1(&w.side.da, true, true);
         side_split.pack2(&w.paned, true, false);
 
-        // Clamp sidebar divider between 50–200px so it stays within window scope.
+        // Clamp sidebar divider so the sidebar always stays within window scope:
+        // between 40–260px AND 10–40% of the paned width.  Fixed pixel clamps
+        // alone would let a pane escape the window on tiny displays; pure
+        // percentages alone would let it vanish on huge displays.  Both together
+        // guarantee the divider never collapses or balloons out of scope.
         side_split.connect_notify(Some("position"), move |paned, _| {
+            let alloc = paned.allocation();
+            let total = alloc.width() as i32;
+            if total <= 0 {
+                return;
+            }
+            let min = 40i32.max(total / 10);
+            let max = 260i32.min(total * 4 / 10);
             let pos = paned.position();
-            if pos < 50 {
-                paned.set_position(50);
-            } else if pos > 200 {
-                paned.set_position(200);
+            if pos < min {
+                paned.set_position(min);
+            } else if pos > max {
+                paned.set_position(max);
             }
         });
 
@@ -1029,32 +1039,58 @@ impl Win {
         body.pack1(&side_split, true, false);
         body.pack2(&w.preview.da, true, true);
 
-        // Clamp preview pane between 80–250px wide via notify::position.
-        // (GTK3 Paned has no set_min_position/set_max_position, so we clamp
-        //  manually by reading the current allocation on every position change.)
+        // Clamp preview pane (right side) so it always stays within window scope:
+        // between 50–300px AND 15–40% of the paned width.  position measures the
+        // LEFT pane, so preview width = total - position.
         body.connect_notify(Some("position"), move |paned, _| {
             let alloc = paned.allocation();
             let total = alloc.width() as i32;
-            if total > 0 {
-                let min_pos = total - 250; // preview max 250px
-                let max_pos = total - 80;  // preview min 80px
-                let pos = paned.position();
-                if pos < min_pos {
-                    paned.set_position(min_pos);
-                } else if pos > max_pos {
-                    paned.set_position(max_pos);
-                }
+            if total <= 0 {
+                return;
+            }
+            let min_preview = 50i32.max(total * 15 / 100);
+            let max_preview = 300i32.min(total * 40 / 100);
+            let min_preview = min_preview.min(max_preview); // keep range valid
+            let min_pos = total - max_preview; // preview can't be wider than max_preview
+            let max_pos = total - min_preview; // preview can't be narrower than min_preview
+            let pos = paned.position();
+            if pos < min_pos {
+                paned.set_position(min_pos);
+            } else if pos > max_pos {
+                paned.set_position(max_pos);
             }
         });
 
-        // Set preview pane position once the window is shown (~180px wide) so
-        // the right bar starts at a sane size instead of collapsing.
+        // Deferred initial layout: set both panes to sane, in-scope positions
+        // only after the window has been allocated (setting them before, when
+        // sizes are 0, is what put the bars out of window scope on launch).
+        let init_done = Rc::new(Cell::new(false));
+        let init_done_clone = init_done.clone();
         let body_clone = body.clone();
-        glib::timeout_add_local_once(Duration::from_millis(50), move || {
-            let alloc = body_clone.allocation();
-            let w = alloc.width();
-            if w > 200 {
-                body_clone.set_position(w - 180);
+        let side_split_clone = side_split.clone();
+        glib::timeout_add_local_once(Duration::from_millis(150), move || {
+            if init_done_clone.get() {
+                return;
+            }
+            init_done_clone.set(true);
+            // Sidebar at ~15% of side_split width, clamped to [40, 260]px.
+            let salloc = side_split_clone.allocation();
+            let swidth = salloc.width() as i32;
+            if swidth > 0 {
+                let mut spos = swidth * 15 / 100;
+                spos = spos.max(40).min(260).min(swidth);
+                side_split_clone.set_position(spos);
+            }
+            // Preview at ~25% of body width, clamped to [50, 300]px.
+            let balloc = body_clone.allocation();
+            let bwidth = balloc.width() as i32;
+            if bwidth > 0 {
+                let mut bpos = bwidth * 75 / 100; // leave 25% for preview
+                let min_preview = 50i32.max(bwidth * 15 / 100);
+                let max_preview = 300i32.min(bwidth * 40 / 100);
+                let min_preview = min_preview.min(max_preview);
+                bpos = bpos.max(bwidth - max_preview).min(bwidth - min_preview);
+                body_clone.set_position(bpos);
             }
         });
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
