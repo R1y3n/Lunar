@@ -1029,6 +1029,7 @@ impl Win {
                     body_clone.set_position(w - 300);
                 }
             }
+            glib::ControlFlow::Break
         });
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.pack_start(&head, false, false, 0);
