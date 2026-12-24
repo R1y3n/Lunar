@@ -1011,24 +1011,38 @@ impl Win {
         side_split.pack1(&w.side.da, true, true);
         side_split.pack2(&w.paned, true, false);
 
-        // Clamp sidebar divider so the sidebar always stays within window scope:
-        // between 40–260px AND 10–40% of the paned width.  Fixed pixel clamps
-        // alone would let a pane escape the window on tiny displays; pure
-        // percentages alone would let it vanish on huge displays.  Both together
-        // guarantee the divider never collapses or balloons out of scope.
+        // Sidebar divider clamp: keep sidebar inside window scope at all times.
+        // Range = [40–260px] AND [10–40% of paned width].  Fixed pixels alone
+        // let a pane escape on tiny displays; pure % alone lets it vanish on
+        // huge displays.  Both together guarantee it never collapses or
+        // balloons out of the window.
+        let side_init = Rc::new(Cell::new(false));
+        side_split.connect_size_allocate(move |paned, alloc| {
+            let total = alloc.width() as i32;
+            if total <= 0 || side_init.get() {
+                return;
+            }
+            side_init.set(true);
+            // Sane initial position: ~15% of width, clamped to [40,260]px AND [10%,40%].
+            let mut pos = total * 15 / 100;
+            let lo = 40i32.max(total * 10 / 100);
+            let hi = 260i32.min(total * 40 / 100);
+            pos = pos.clamp(lo.min(hi), hi);
+            paned.set_position(pos);
+        });
         side_split.connect_notify(Some("position"), move |paned, _| {
             let alloc = paned.allocation();
             let total = alloc.width() as i32;
             if total <= 0 {
                 return;
             }
-            let min = 40i32.max(total / 10);
-            let max = 260i32.min(total * 4 / 10);
+            let lo = 40i32.max(total * 10 / 100);
+            let hi = 260i32.min(total * 40 / 100);
             let pos = paned.position();
-            if pos < min {
-                paned.set_position(min);
-            } else if pos > max {
-                paned.set_position(max);
+            if pos < lo {
+                paned.set_position(lo);
+            } else if pos > hi {
+                paned.set_position(hi);
             }
         });
 
@@ -1039,9 +1053,27 @@ impl Win {
         body.pack1(&side_split, true, false);
         body.pack2(&w.preview.da, true, true);
 
-        // Clamp preview pane (right side) so it always stays within window scope:
-        // between 50–300px AND 15–40% of the paned width.  position measures the
-        // LEFT pane, so preview width = total - position.
+        // Preview pane (right side) clamp: keep preview inside window scope.
+        // position measures the LEFT pane, so preview width = total - position.
+        // Range = [50–300px] AND [15–40% of paned width].
+        let body_init = Rc::new(Cell::new(false));
+        body.connect_size_allocate(move |paned, alloc| {
+            let total = alloc.width() as i32;
+            if total <= 0 || body_init.get() {
+                return;
+            }
+            body_init.set(true);
+            // Leave ~25% for preview: position = 75% of width, clamped so
+            // preview stays within [50,300]px AND [15%,40%].
+            let min_preview = 50i32.max(total * 15 / 100);
+            let max_preview = 300i32.min(total * 40 / 100);
+            let min_preview = min_preview.min(max_preview);
+            let lo = total - max_preview;
+            let hi = total - min_preview;
+            let mut pos = total * 75 / 100;
+            pos = pos.clamp(lo, hi);
+            paned.set_position(pos);
+        });
         body.connect_notify(Some("position"), move |paned, _| {
             let alloc = paned.allocation();
             let total = alloc.width() as i32;
@@ -1050,47 +1082,14 @@ impl Win {
             }
             let min_preview = 50i32.max(total * 15 / 100);
             let max_preview = 300i32.min(total * 40 / 100);
-            let min_preview = min_preview.min(max_preview); // keep range valid
-            let min_pos = total - max_preview; // preview can't be wider than max_preview
-            let max_pos = total - min_preview; // preview can't be narrower than min_preview
+            let min_preview = min_preview.min(max_preview);
+            let lo = total - max_preview;
+            let hi = total - min_preview;
             let pos = paned.position();
-            if pos < min_pos {
-                paned.set_position(min_pos);
-            } else if pos > max_pos {
-                paned.set_position(max_pos);
-            }
-        });
-
-        // Deferred initial layout: set both panes to sane, in-scope positions
-        // only after the window has been allocated (setting them before, when
-        // sizes are 0, is what put the bars out of window scope on launch).
-        let init_done = Rc::new(Cell::new(false));
-        let init_done_clone = init_done.clone();
-        let body_clone = body.clone();
-        let side_split_clone = side_split.clone();
-        glib::timeout_add_local_once(Duration::from_millis(150), move || {
-            if init_done_clone.get() {
-                return;
-            }
-            init_done_clone.set(true);
-            // Sidebar at ~15% of side_split width, clamped to [40, 260]px.
-            let salloc = side_split_clone.allocation();
-            let swidth = salloc.width() as i32;
-            if swidth > 0 {
-                let mut spos = swidth * 15 / 100;
-                spos = spos.max(40).min(260).min(swidth);
-                side_split_clone.set_position(spos);
-            }
-            // Preview at ~25% of body width, clamped to [50, 300]px.
-            let balloc = body_clone.allocation();
-            let bwidth = balloc.width() as i32;
-            if bwidth > 0 {
-                let mut bpos = bwidth * 75 / 100; // leave 25% for preview
-                let min_preview = 50i32.max(bwidth * 15 / 100);
-                let max_preview = 300i32.min(bwidth * 40 / 100);
-                let min_preview = min_preview.min(max_preview);
-                bpos = bpos.max(bwidth - max_preview).min(bwidth - min_preview);
-                body_clone.set_position(bpos);
+            if pos < lo {
+                paned.set_position(lo);
+            } else if pos > hi {
+                paned.set_position(hi);
             }
         });
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
