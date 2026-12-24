@@ -1029,15 +1029,16 @@ impl Win {
         body.pack1(&side_split, true, false);
         body.pack2(&w.preview.da, true, true);
 
-        // Track body width to clamp preview pane between 100–500px wide.
-        let body_w = Rc::new(Cell::new(0i32));
-        let body_w_clone = body_w.clone();
+        // Clamp preview pane between 100–500px wide via notify::position.
+        // (GTK3 Paned has no set_min_position/set_max_position, so we clamp
+        //  manually by reading the current allocation on every position change.)
         body.connect_notify(Some("position"), move |paned, _| {
-            let pos = paned.position();
-            let total = body_w_clone.get();
+            let alloc = paned.allocation();
+            let total = alloc.width() as i32;
             if total > 0 {
                 let min_pos = total - 500; // preview max 500px
                 let max_pos = total - 100; // preview min 100px
+                let pos = paned.position();
                 if pos < min_pos {
                     paned.set_position(min_pos);
                 } else if pos > max_pos {
@@ -1045,20 +1046,13 @@ impl Win {
                 }
             }
         });
-        let body_w_clone2 = body_w.clone();
-        body.connect_notify(Some("size-allocate"), move |paned, _| {
-            let alloc = paned.allocation();
-            body_w_clone2.set(alloc.width() as i32);
-        });
 
         // Set preview pane position once the window is shown (~300px wide) so
         // the right bar starts at a sane size instead of collapsing.
         let body_clone = body.clone();
-        let body_w_clone3 = body_w.clone();
         glib::timeout_add_local_once(Duration::from_millis(100), move || {
             let alloc = body_clone.allocation();
             let w = alloc.width();
-            body_w_clone3.set(w as i32);
             if w > 350 {
                 body_clone.set_position(w - 300);
             }
