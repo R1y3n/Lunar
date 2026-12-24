@@ -646,6 +646,13 @@ pub fn read_devices() -> Vec<Device> {
                 continue;
             }
             let block_dir = Path::new("/sys/block").join(&name);
+            // Is the *parent disk* removable? Fixed HDDs are not, so we skip
+            // their internal partitions (sda1, sda3, ...) like other file managers do.
+            let disk_removable = fs::read_to_string(block_dir.join("removable"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u8>().ok())
+                .map(|v| v != 0)
+                .unwrap_or(false);
             // Partitions appear as subdirectories (e.g. /sys/block/sdb/sdb1/)
             if let Ok(parts) = fs::read_dir(&block_dir) {
                 let partition_names: Vec<String> = parts
@@ -653,19 +660,15 @@ pub fn read_devices() -> Vec<Device> {
                     .map(|e| e.file_name().to_string_lossy().to_string())
                     .filter(|pn| pn.as_str() != name && pn.starts_with(name.as_str()))
                     .collect();
-                // Add each unmounted partition
+                // Add each unmounted partition — but only on removable disks
                 for part_name in &partition_names {
+                    if !disk_removable {
+                        continue; // skip fixed-disk internal partitions
+                    }
                     let dev_path = format!("/dev/{part_name}");
                     if mounted_devs.contains(&dev_path) {
                         continue;
                     }
-                    let removable = fs::read_to_string(
-                        block_dir.join(part_name).join("removable"),
-                    )
-                    .ok()
-                    .and_then(|s| s.trim().parse::<u8>().ok())
-                    .map(|v| v != 0)
-                    .unwrap_or(true);
                     let size = fs::read(
                         block_dir.join(part_name).join("size"),
                     )
@@ -681,20 +684,15 @@ pub fn read_devices() -> Vec<Device> {
                         path: PathBuf::from(&dev_path),
                         free: 0,
                         pct: 0.0,
-                        removable,
+                        removable: true,
                         mounted: false,
                         size,
                     });
                 }
                 // Raw disk without partition table (filesystem directly on disk)
-                if partition_names.is_empty() {
+                if partition_names.is_empty() && disk_removable {
                     let dev_path = format!("/dev/{name}");
                     if !mounted_devs.contains(&dev_path) {
-                        let removable = fs::read_to_string(block_dir.join("removable"))
-                            .ok()
-                            .and_then(|s| s.trim().parse::<u8>().ok())
-                            .map(|v| v != 0)
-                            .unwrap_or(true);
                         let size = fs::read(block_dir.join("size"))
                             .ok()
                             .and_then(|s| String::from_utf8(s).ok())
@@ -708,7 +706,7 @@ pub fn read_devices() -> Vec<Device> {
                             path: PathBuf::from(&dev_path),
                             free: 0,
                             pct: 0.0,
-                            removable,
+                            removable: true,
                             mounted: false,
                             size,
                         });

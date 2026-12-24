@@ -1012,6 +1012,16 @@ impl Win {
         side_split.pack1(&w.side.da, true, true);
         side_split.pack2(&w.paned, true, false);
 
+        // Clamp sidebar divider between 100–500px so it can't collapse or balloon.
+        side_split.connect_notify(Some("position"), move |paned, _| {
+            let pos = paned.position();
+            if pos < 100 {
+                paned.set_position(100);
+            } else if pos > 500 {
+                paned.set_position(500);
+            }
+        });
+
         let body = gtk::Paned::new(gtk::Orientation::Horizontal);
         body.style_context().add_class("lunar-paned");
         body.set_wide_handle(true);
@@ -1019,12 +1029,36 @@ impl Win {
         body.pack1(&side_split, true, false);
         body.pack2(&w.preview.da, true, true);
 
+        // Track body width to clamp preview pane between 100–500px wide.
+        let body_w = Rc::new(Cell::new(0i32));
+        let body_w_clone = body_w.clone();
+        body.connect_notify(Some("position"), move |paned, _| {
+            let pos = paned.position();
+            let total = body_w_clone.get();
+            if total > 0 {
+                let min_pos = total - 500; // preview max 500px
+                let max_pos = total - 100; // preview min 100px
+                if pos < min_pos {
+                    paned.set_position(min_pos);
+                } else if pos > max_pos {
+                    paned.set_position(max_pos);
+                }
+            }
+        });
+        let body_w_clone2 = body_w.clone();
+        body.connect_notify(Some("size-allocate"), move |paned, _| {
+            let alloc = paned.allocation();
+            body_w_clone2.set(alloc.width() as i32);
+        });
+
         // Set preview pane position once the window is shown (~300px wide) so
         // the right bar starts at a sane size instead of collapsing.
         let body_clone = body.clone();
+        let body_w_clone3 = body_w.clone();
         glib::timeout_add_local_once(Duration::from_millis(100), move || {
             let alloc = body_clone.allocation();
             let w = alloc.width();
+            body_w_clone3.set(w as i32);
             if w > 350 {
                 body_clone.set_position(w - 300);
             }
